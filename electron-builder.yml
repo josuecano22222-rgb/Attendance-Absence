@@ -1,0 +1,21 @@
+appId: nl.example.hrms
+productName: HRMS
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**/*
+  - package.json
+asar: true
+extraResources:
+  - from: assets/fonts
+    to: fonts
+    filter: ["**/*"]
+win:
+  target: [nsis]
+linux:
+  target: [AppImage]
+  category: Office
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

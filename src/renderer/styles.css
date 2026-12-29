@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --c-surface: #f8fafc;
+  --c-panel: #ffffff;
+  --c-border: #e2e8f0;
+  --c-text: #0f172a;
+  --c-muted: #64748b;
+  --c-brand: #2563eb;
+  --c-brand-strong: #1d4ed8;
+  --c-brand-soft: #dbeafe;
+  --c-success: #16a34a;
+  --c-success-soft: #dcfce7;
+  --c-warning: #d97706;
+  --c-warning-soft: #fef3c7;
+  --c-danger: #dc2626;
+  --c-danger-soft: #fee2e2;
+  --c-sidebar: #0f172a;
+  --c-sidebar-text: #cbd5e1;
+  --r-md: 10px;
+  color-scheme: light;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-family: Inter, "Segoe UI", "Noto Sans Arabic", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+html[dir='rtl'] body { font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif; }
+
+/* Table text reads correctly in both directions; numbers stay left-to-right. */
+.num, .code { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+
+:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
