@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, errorText } from '../lib/api';
 import { Card, Empty, Notice, PageHeader, Badge } from '../components/ui';
 import { FormView } from '../components/FormView';
+import { TableManager } from '../components/TableManager';
+import { useOnTableMutated } from '../components/DataEntrySurface';
 import { useI18n } from '../lib/i18n';
 
 interface Masters {
@@ -33,6 +35,12 @@ export function Organization({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void
   useEffect(() => {
     void load();
   }, [load]);
+
+  useOnTableMutated(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   useEffect(() => {
     if (tab !== 'holidays' || !selList) return;
@@ -76,20 +84,27 @@ export function Organization({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void
       {tab === 'hierarchy' && <ReportingStructure />}
 
       {tab === 'departments' && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card title={t('org.deptTree')} className="lg:col-span-2">
-            {m.departments.length === 0 ? <Empty /> : <Tree departments={m.departments} />}
-          </Card>
-          <Card title={t('org.newDept')}>
-            <FormView
-              submitLabel={t('org.createDept')}
-              fields={[
-                { name: 'name', label: t('org.name'), type: 'text', required: true },
-                { name: 'parentId', label: t('org.parentDept'), type: 'select', options: m.departments.filter((d) => d.isGroup).map((d) => ({ value: d.id, label: d.name })) },
-                { name: 'isGroup', label: t('org.isGroup'), type: 'checkbox' },
-              ]}
-              onSubmit={(v) => run(() => api.call('org.createDepartment', v), t('org.deptCreated'))}
-            />
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card title={t('org.deptTree')} className="lg:col-span-2">
+              {m.departments.length === 0 ? <Empty /> : <Tree departments={m.departments} />}
+            </Card>
+            <Card title={t('org.newDept')}>
+              <FormView
+                hostTable="departments"
+                submitLabel={t('org.createDept')}
+                fields={[
+                  { name: 'name', label: t('org.name'), type: 'text', required: true },
+                  { name: 'parentId', label: t('org.parentDept'), type: 'select', options: m.departments.filter((d) => d.isGroup).map((d) => ({ value: d.id, label: d.name })) },
+                  { name: 'holidayListId', label: t('org.holidayList'), type: 'select', options: m.holidayLists.map((h) => ({ value: h.id, label: h.name })) },
+                  { name: 'isGroup', label: t('org.isGroup'), type: 'checkbox' },
+                ]}
+                onSubmit={(v) => run(() => api.call('org.createDepartment', v), t('org.deptCreated'))}
+              />
+            </Card>
+          </div>
+          <Card title={t('nav.departments')}>
+            <TableManager table="departments" refreshKey={m.departments.length} onMutated={load} />
           </Card>
         </div>
       )}
@@ -97,10 +112,10 @@ export function Organization({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void
       {tab === 'designations' && (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card title={t('nav.designations')} className="lg:col-span-2">
-            <ul className="divide-y divide-border text-sm">{m.designations.map((d) => <li key={d.id} className="py-2">{d.name}</li>)}</ul>
+            <TableManager table="designations" refreshKey={m.designations.length} onMutated={load} />
           </Card>
           <Card title={t('org.newDesignation')}>
-            <FormView submitLabel={t('org.create')} fields={[{ name: 'name', label: t('org.name'), type: 'text', required: true }]} onSubmit={(v) => run(() => api.call('org.createDesignation', v), t('org.designationCreated'))} />
+            <FormView hostTable="designations" submitLabel={t('org.create')} fields={[{ name: 'name', label: t('org.name'), type: 'text', required: true }]} onSubmit={(v) => run(() => api.call('org.createDesignation', v), t('org.designationCreated'))} />
           </Card>
         </div>
       )}
@@ -108,66 +123,69 @@ export function Organization({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void
       {tab === 'branches' && (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card title={t('nav.branches')} className="lg:col-span-2">
-            <ul className="divide-y divide-border text-sm">{m.branches.map((d) => <li key={d.id} className="py-2">{d.name}</li>)}</ul>
+            <TableManager table="branches" refreshKey={m.branches.length} onMutated={load} />
           </Card>
           <Card title={t('org.newBranch')}>
-            <FormView submitLabel={t('org.create')} fields={[{ name: 'name', label: t('org.name'), type: 'text', required: true }]} onSubmit={(v) => run(() => api.call('org.createBranch', v), t('org.branchCreated'))} />
+            <FormView hostTable="branches" submitLabel={t('org.create')} fields={[{ name: 'name', label: t('org.name'), type: 'text', required: true }]} onSubmit={(v) => run(() => api.call('org.createBranch', v), t('org.branchCreated'))} />
           </Card>
         </div>
       )}
 
       {tab === 'holidays' && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card title={t('org.holidayLists')} className="lg:col-span-2">
-            <ul className="divide-y divide-border text-sm">
-              {m.holidayLists.map((h) => (
-                <li key={h.id} className="flex items-center justify-between py-2">
-                  <button type="button" className="text-start hover:underline" onClick={() => setSelList(h.id)}>
-                    {h.name} <span className="text-muted">({h.fromDate} → {h.toDate})</span>
-                  </button>
-                  <Badge tone={selList === h.id ? 'brand' : 'neutral'}>{t('org.weeklyOffs')}: {h.weeklyOffs.join(',') || t('org.none')}</Badge>
-                </li>
-              ))}
-            </ul>
-            {selList && (
-              <ul className="mt-4 divide-y divide-border text-sm">
-                {holidays.map((h) => (
-                  <li key={h.id} className="flex justify-between py-1.5"><span className="num">{h.date}</span><span>{h.description}</span></li>
-                ))}
-                {holidays.length === 0 && <Empty>{t('org.noHolidays')}</Empty>}
-              </ul>
-            )}
-          </Card>
-          <div className="flex flex-col gap-4">
-            <Card title={t('org.newList')}>
-              <FormView
-                submitLabel={t('org.createList')}
-                fields={[
-                  { name: 'name', label: t('org.name'), type: 'text', required: true },
-                  { name: 'from', label: t('org.from'), type: 'date', required: true },
-                  { name: 'to', label: t('org.to'), type: 'date', required: true },
-                  { name: 'weeklyOffs', label: t('org.weeklyOffDays'), type: 'text', hint: t('org.weeklyOffsHint') },
-                ]}
-                onSubmit={(v) =>
-                  run(
-                    () => api.call('org.createHolidayList', { ...v, weeklyOffs: String(v.weeklyOffs ?? '').split(',').map((x) => x.trim()).filter(Boolean).map(Number) }),
-                    t('org.listCreated'),
-                  )
-                }
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card title={t('org.holidayLists')} className="lg:col-span-2">
+              <TableManager
+                table="holiday_lists"
+                refreshKey={m.holidayLists.length}
+                onMutated={load}
+                onRowClick={(row) => setSelList(String(row.id))}
               />
+              {selList && (
+                <ul className="mt-4 divide-y divide-border text-sm">
+                  {holidays.map((h) => (
+                    <li key={h.id} className="flex justify-between py-1.5"><span className="num">{h.date}</span><span>{h.description}</span></li>
+                  ))}
+                  {holidays.length === 0 && <Empty>{t('org.noHolidays')}</Empty>}
+                </ul>
+              )}
             </Card>
-            <Card title={t('org.addHoliday')}>
-              <FormView
-                submitLabel={t('org.addHoliday')}
-                fields={[
-                  { name: 'holidayListId', label: t('org.holidayList'), type: 'select', required: true, options: m.holidayLists.map((h) => ({ value: h.id, label: h.name })) },
-                  { name: 'date', label: t('org.date'), type: 'date', required: true },
-                  { name: 'description', label: t('org.description'), type: 'text', required: true },
-                ]}
-                onSubmit={(v) => run(() => api.call('org.addHoliday', v), t('org.holidayAdded'))}
-              />
-            </Card>
+            <div className="flex flex-col gap-4">
+              <Card title={t('org.newList')}>
+                <FormView
+                  hostTable="holiday_lists"
+                  submitLabel={t('org.createList')}
+                  fields={[
+                    { name: 'name', label: t('org.name'), type: 'text', required: true },
+                    { name: 'from', label: t('org.from'), type: 'date', required: true },
+                    { name: 'to', label: t('org.to'), type: 'date', required: true },
+                    { name: 'weeklyOffs', label: t('org.weeklyOffDays'), type: 'text', hint: t('org.weeklyOffsHint') },
+                  ]}
+                  onSubmit={(v) =>
+                    run(
+                      () => api.call('org.createHolidayList', { ...v, weeklyOffs: String(v.weeklyOffs ?? '').split(',').map((x) => x.trim()).filter(Boolean).map(Number) }),
+                      t('org.listCreated'),
+                    )
+                  }
+                />
+              </Card>
+              <Card title={t('org.addHoliday')}>
+                <FormView
+                  hostTable="holidays"
+                  submitLabel={t('org.addHoliday')}
+                  fields={[
+                    { name: 'holidayListId', label: t('org.holidayList'), type: 'select', required: true, options: m.holidayLists.map((h) => ({ value: h.id, label: h.name })) },
+                    { name: 'date', label: t('org.date'), type: 'date', required: true },
+                    { name: 'description', label: t('org.description'), type: 'text', required: true },
+                  ]}
+                  onSubmit={(v) => run(() => api.call('org.addHoliday', v), t('org.holidayAdded'))}
+                />
+              </Card>
+            </div>
           </div>
+          <Card title="Holidays">
+            <TableManager table="holidays" refreshKey={holidays.length + m.holidayLists.length} onMutated={load} />
+          </Card>
         </div>
       )}
     </div>

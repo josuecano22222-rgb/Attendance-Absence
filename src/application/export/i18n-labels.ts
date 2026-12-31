@@ -67,6 +67,11 @@ export const LABELS_AR: Record<string, string> = {
   Report: 'التقرير',
 };
 
+import { arabicLabels } from '../tables/registry';
+
+/** Merge the complete table/column dictionary so table exports translate every header in Arabic. */
+const ALL_AR: Record<string, string> = { ...LABELS_AR, ...arabicLabels() };
+
 export function label(text: string, locale: 'en' | 'ar'): string {
-  return locale === 'ar' ? (LABELS_AR[text] ?? text) : text;
+  return locale === 'ar' ? (ALL_AR[text] ?? LABELS_AR[text] ?? text) : text;
 }

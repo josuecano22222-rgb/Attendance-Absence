@@ -1,45 +1,44 @@
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../lib/api';
-import { Badge, Button, Card, Empty, Notice, PageHeader } from '../components/ui';
+import { Button, Card, Notice, PageHeader } from '../components/ui';
 import { FormView } from '../components/FormView';
-import { ListView } from '../components/ListView';
+import { TableManager } from '../components/TableManager';
 import { useI18n } from '../lib/i18n';
 
 type Msg = { kind: 'error' | 'success'; text: string } | null;
 
 export function Users() {
-  const [users, setUsers] = useState<{ id: string; username: string; fullName: string; role: string; isActive: boolean; mustChangePassword: boolean }[]>([]);
+  const { t } = useI18n();
+  const [refresh, setRefresh] = useState(0);
   const [msg, setMsg] = useState<Msg>(null);
-  const load = () => api.call('auth.listUsers').then(setUsers).catch((e) => setMsg({ kind: 'error', text: errorText(e) }));
-  useEffect(() => {
-    void load();
-  }, []);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Users" />
+      <PageHeader title={t('nav.users', 'Users')} />
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Accounts" className="lg:col-span-2">
-          {users.length === 0 ? <Empty /> : (
-            <table className="w-full text-sm">
-              <thead className="text-xs text-muted"><tr><th className="text-start">User</th><th className="text-start">Role</th><th className="text-start">State</th><th /></tr></thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.id} className="border-t border-border">
-                    <td className="py-1.5">{u.fullName} <span className="text-muted">({u.username})</span></td>
-                    <td>{u.role}</td>
-                    <td>{u.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="danger">Disabled</Badge>}{u.mustChangePassword && <span className="ms-1"><Badge tone="warning">Must change password</Badge></span>}</td>
-                    <td className="text-end">
-                      <Button variant="ghost" onClick={() => api.call('auth.setActive', u.id, !u.isActive).then(load).catch((e) => setMsg({ kind: 'error', text: errorText(e) }))}>{u.isActive ? 'Disable' : 'Enable'}</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <TableManager
+            table="users"
+            refreshKey={refresh}
+            onMutated={() => setRefresh((x) => x + 1)}
+            actions={(u) => (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  api
+                    .call('auth.setActive', u.id, !u.is_active)
+                    .then(() => setRefresh((x) => x + 1))
+                    .catch((e) => setMsg({ kind: 'error', text: errorText(e) }))
+                }
+              >
+                {u.is_active ? 'Disable' : 'Enable'}
+              </Button>
+            )}
+          />
         </Card>
         <Card title="New user">
           <FormView
+            hostTable="users"
             submitLabel="Create user"
             initial={{ role: 'employee' }}
             fields={[
@@ -55,7 +54,7 @@ export function Users() {
             onSubmit={async (v) => {
               await api.call('auth.createUser', v);
               setMsg({ kind: 'success', text: 'User created' });
-              await load();
+              setRefresh((x) => x + 1);
             }}
           />
         </Card>
@@ -191,37 +190,39 @@ export function Backup() {
 }
 
 export function Audit() {
+  const { t, tr } = useI18n();
+  const [sysTable, setSysTable] = useState('audit_log');
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Audit log" />
-      <Card><AuditTable /></Card>
-    </div>
-  );
-}
-
-function AuditTable() {
-  const [rows, setRows] = useState<{ id: string; occurredAt: string; username: string | null; action: string; entity: string; entityId: string | null }[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    api.call('system.auditLog', 200).then(setRows).catch((e) => setErr(errorText(e)));
-  }, []);
-  if (err) return <Notice kind="error">{err}</Notice>;
-  return (
-    <div className="max-h-[70vh] overflow-auto">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-surface text-xs text-muted"><tr><th className="px-2 py-1 text-start">When</th><th className="text-start">User</th><th className="text-start">Action</th><th className="text-start">Entity</th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-t border-border">
-              <td className="num px-2 py-1">{r.occurredAt.replace('T', ' ').slice(0, 19)}</td>
-              <td>{r.username ?? 'system'}</td>
-              <td>{r.action}</td>
-              <td className="num">{r.entity}{r.entityId ? ` · ${r.entityId.slice(0, 8)}` : ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <Empty />}
+      <PageHeader
+        title={t('nav.audit', 'Audit log')}
+        actions={
+          <div className="flex flex-wrap gap-1">
+            {[
+              ['audit_log', 'Audit log'],
+              ['notifications', 'Notifications'],
+              ['comments', 'Comments'],
+              ['saved_filters', 'Saved filters'],
+              ['number_series', 'Number series'],
+              ['settings', 'Settings'],
+            ].map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSysTable(k!)}
+                className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                  sysTable === k ? 'border-brand bg-brand-soft text-brand-strong font-medium' : 'border-border text-muted hover:bg-surface'
+                }`}
+              >
+                {tr(lbl!)}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      <Card>
+        <TableManager table={sysTable} />
+      </Card>
     </div>
   );
 }

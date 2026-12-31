@@ -11,6 +11,7 @@ import { Attendance } from './pages/Attendance';
 import { Leave } from './pages/Leave';
 import { Reports } from './pages/Reports';
 import { Users, Settings, Backup, Audit } from './pages/Admin';
+import { TablesPage } from './pages/Tables';
 import { Notice } from './components/ui';
 import { useI18n } from './lib/i18n';
 
@@ -79,6 +80,8 @@ export function App() {
     switch (route.page) {
       case 'home':
         return <Home me={me} onNavigate={(r) => setRoute({ page: r.page })} />;
+      case 'tables':
+        return <TablesPage initialTable={route.id} />;
       case 'departments':
       case 'designations':
       case 'branches':
@@ -92,9 +95,9 @@ export function App() {
       case 'import':
         return <Import />;
       case 'attendance':
-        return <Attendance me={me} tab={(subTab as 'today' | 'records' | 'mark' | 'requests' | undefined) ?? (me.employeeId ? 'today' : 'records')} onTab={setSubTab} />;
+        return <Attendance me={me} tab={(subTab as 'today' | 'records' | 'checkins' | 'mark' | 'requests' | undefined) ?? (me.employeeId ? 'today' : 'records')} onTab={setSubTab} />;
       case 'leave':
-        return <Leave me={me} tab={(subTab as 'applications' | 'approvals' | 'apply' | 'setup' | undefined) ?? 'applications'} onTab={setSubTab} />;
+        return <Leave me={me} tab={(subTab as 'applications' | 'approvals' | 'apply' | 'allocations' | 'ledger' | 'compensatory' | 'setup' | undefined) ?? 'applications'} onTab={setSubTab} />;
       case 'reports':
         return <Reports me={me} />;
       case 'users':

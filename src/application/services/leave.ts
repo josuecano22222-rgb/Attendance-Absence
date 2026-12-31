@@ -330,7 +330,7 @@ export class LeaveService {
     const emp = this.ctx.employees.byId(app.employeeId)!;
     if (emp.userId === actor.userId) throw new DomainError('SELF_APPROVAL', 'You cannot approve or reject your own leave');
     const isApprover = app.leaveApproverUserId === actor.userId;
-    const isHr = actor.roles.includes('hr_manager');
+    const isHr = actor.roles.includes('hr_manager') || actor.roles.includes('system_admin');
     if (!isApprover && !isHr) throw new DomainError('NOT_PERMITTED', 'Only the leave approver or an HR Manager can decide this application');
 
     this.ctx.db.transaction(() => {
@@ -451,7 +451,9 @@ export class LeaveService {
     if (req.status !== 'open') throw new DomainError('INVALID_STATUS_TRANSITION', `Request is ${req.status}`);
     const emp = this.ctx.employees.byId(req.employeeId)!;
     if (emp.userId === actor.userId) throw new DomainError('SELF_APPROVAL', 'You cannot decide your own request');
-    if (req.leaveApproverUserId !== actor.userId && !actor.roles.includes('hr_manager')) throw new DomainError('NOT_PERMITTED', 'Only the approver or HR Manager can decide');
+    if (req.leaveApproverUserId !== actor.userId && !actor.roles.includes('hr_manager') && !actor.roles.includes('system_admin')) {
+      throw new DomainError('NOT_PERMITTED', 'Only the approver or HR Manager can decide');
+    }
     this.ctx.db.transaction(() => {
       if (decision === 'reject') {
         this.ctx.compensatory.update(id, { status: 'rejected', decidedAt: nowIso() });

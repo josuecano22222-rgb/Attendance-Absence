@@ -4,9 +4,10 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useI18n } from '../lib/i18n';
 import { api, errorText, ROLE_LABEL, type Me } from '../lib/api';
 import { Badge, Input } from './ui';
+import { FormDisplayModeControl } from './DataEntrySurface';
 
 export type PageKey =
-  | 'home' | 'departments' | 'hierarchy' | 'designations' | 'branches' | 'holidays'
+  | 'home' | 'tables' | 'departments' | 'hierarchy' | 'designations' | 'branches' | 'holidays'
   | 'employees' | 'employeeDetail' | 'import'
   | 'attendance' | 'leave' | 'reports' | 'users' | 'settings' | 'backup' | 'audit';
 
@@ -30,7 +31,13 @@ const MANAGE = ['hr_manager', 'system_admin'];
 const ADMIN = ['system_admin'];
 
 export const NAV: { section: string; items: NavItem[] }[] = [
-  { section: 'nav.home', items: [{ key: 'home', label: 'nav.home', icon: <Home size={16} />, roles: ALL }] },
+  {
+    section: 'nav.home',
+    items: [
+      { key: 'home', label: 'nav.home', icon: <Home size={16} />, roles: ALL },
+      { key: 'tables', label: 'nav.tables', icon: <Database size={16} />, roles: PEOPLE_ROLES },
+    ],
+  },
   {
     section: 'nav.organization',
     items: [
@@ -165,6 +172,7 @@ export function Shell({
             <kbd className="rounded border border-border bg-panel px-1.5 text-xs">Ctrl K</kbd>
           </button>
           <div className="ms-auto flex items-center gap-2">
+            <FormDisplayModeControl className="hidden md:inline-flex" />
             <button
               type="button"
               aria-label={t('home.notifications', 'Notifications')}
