@@ -1,116 +1,163 @@
 import { useState, type FormEvent } from 'react';
-import { Field, Input, Select, TextArea, Button, Notice } from './ui';
+import { Button, Field, Input, Notice, TextArea } from './ui';
+import { LinkedSelect } from './LinkedSelect';
+import { emitTableMutated, useDataEntryDraft } from './DataEntrySurface';
 import { errorText } from '../lib/api';
+import { useI18n } from '../lib/i18n';
 
-export type FieldDef =
-  | { name: string; label: string; type: 'text' | 'date' | 'email' | 'time'; required?: boolean; hint?: string }
-  | { name: string; label: string; type: 'number'; required?: boolean; step?: number; min?: number; hint?: string }
-  | { name: string; label: string; type: 'select'; options: { value: string; label: string }[]; required?: boolean; hint?: string }
-  | { name: string; label: string; type: 'checkbox' }
-  | { name: string; label: string; type: 'textarea'; required?: boolean };
+export interface FormField {
+  name: string;
+  label: string;
+  type: 'text' | 'email' | 'number' | 'date' | 'time' | 'select' | 'checkbox' | 'textarea' | 'color' | 'password';
+  required?: boolean;
+  options?: { value: string; label: string; labelAr?: string; sublabel?: string }[];
+  extensible?: boolean;
+  min?: number;
+  max?: number;
+  step?: number | 'any';
+  hint?: string;
+  placeholder?: string;
+  span?: 1 | 2;
+}
 
-export type Values = Record<string, string | number | boolean | null>;
+export type FieldDef = FormField;
 
-/**
- * Generic form driven by field definitions. Empty optional text/select values become null,
- * numbers are parsed, and the caller's onSubmit receives typed values. Server validation errors show as a notice.
- */
 export function FormView({
   fields,
-  initial = {},
-  submitLabel,
+  initial,
+  hostTable,
+  submitLabel = 'Save',
   onSubmit,
   onCancel,
+  allowSaveAndNew = false,
 }: {
-  fields: FieldDef[];
-  initial?: Values;
-  submitLabel: string;
+  fields: FormField[];
+  initial?: Record<string, unknown>;
+  hostTable?: string;
+  submitLabel?: string;
   onSubmit: (values: Record<string, unknown>) => Promise<void>;
   onCancel?: () => void;
+  allowSaveAndNew?: boolean;
 }) {
-  const [values, setValues] = useState<Values>(() => {
-    const v: Values = {};
-    for (const f of fields) v[f.name] = initial[f.name] ?? (f.type === 'checkbox' ? false : '');
-    return v;
-  });
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const set = (name: string, value: string | number | boolean) => setValues((v) => ({ ...v, [name]: value }));
-
-  async function handle(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    for (const f of fields) {
-      if (f.type !== 'checkbox' && 'required' in f && f.required && String(values[f.name] ?? '').trim() === '') {
-        setError(`${f.label} is required`);
-        return;
-      }
-    }
+  const { tr, t } = useI18n();
+  const draftRef = useDataEntryDraft();
+  const buildDefaults = () => {
     const out: Record<string, unknown> = {};
-    for (const f of fields) {
-      const raw = values[f.name];
-      if (f.type === 'checkbox') out[f.name] = !!raw;
-      else if (f.type === 'number') out[f.name] = raw === '' || raw === null ? null : Number(raw);
-      else out[f.name] = raw === '' || raw === null ? null : String(raw);
-    }
+    for (const f of fields) out[f.name] = initial?.[f.name] ?? (f.type === 'checkbox' ? false : '');
+    return out;
+  };
+  const [values, setValues] = useState<Record<string, unknown>>(() => draftRef?.current ?? buildDefaults());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const set = (k: string, v: unknown) =>
+    setValues((s) => {
+      const next = { ...s, [k]: v };
+      if (draftRef) draftRef.current = next;
+      return next;
+    });
+
+  const runSave = async (resetAfter: boolean) => {
     setBusy(true);
+    setError(null);
     try {
-      await onSubmit(out);
+      const cleaned: Record<string, unknown> = {};
+      for (const f of fields) {
+        const v = values[f.name];
+        if (f.type === 'number') cleaned[f.name] = v === '' || v === null || v === undefined ? undefined : Number(v);
+        else if (f.type === 'checkbox') cleaned[f.name] = Boolean(v);
+        else cleaned[f.name] = v === '' ? null : v;
+      }
+      await onSubmit(cleaned);
+      if (hostTable) emitTableMutated(hostTable);
+      if (resetAfter) {
+        const fresh = buildDefaults();
+        if (draftRef) draftRef.current = fresh;
+        setValues(fresh);
+      } else if (draftRef) {
+        draftRef.current = null;
+      }
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
     }
-  }
+  };
+
+  const handle = async (e: FormEvent) => {
+    e.preventDefault();
+    await runSave(false);
+  };
 
   return (
-    <form onSubmit={handle} className="flex flex-col gap-3" noValidate>
+    <form onSubmit={handle} className="space-y-4">
       {error && <Notice kind="error">{error}</Notice>}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {fields.map((f) => {
-          if (f.type === 'checkbox')
-            return (
-              <label key={f.name} className="flex items-center gap-2 text-sm md:col-span-2">
-                <input type="checkbox" checked={!!values[f.name]} onChange={(e) => set(f.name, e.target.checked)} />
-                <span>{f.label}</span>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        {fields.map((f) => (
+          <div key={f.name} className={f.span === 2 ? 'sm:col-span-2' : ''}>
+            {f.type === 'checkbox' ? (
+              <label className="flex items-center gap-2 pt-5 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={Boolean(values[f.name])}
+                  onChange={(e) => set(f.name, e.target.checked)}
+                />
+                {tr(f.label)}
               </label>
-            );
-          const wide = f.type === 'textarea';
-          return (
-            <div key={f.name} className={wide ? 'md:col-span-2' : ''}>
-              <Field label={f.label + ('required' in f && f.required ? ' *' : '')} hint={'hint' in f ? f.hint : undefined}>
+            ) : (
+              <Field label={`${tr(f.label)}${f.required ? ' *' : ''}`} hint={f.hint ? tr(f.hint) : undefined}>
                 {f.type === 'select' ? (
-                  <Select value={String(values[f.name] ?? '')} onChange={(e) => set(f.name, e.target.value)}>
-                    <option value="">—</option>
-                    {f.options.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </Select>
+                  <LinkedSelect
+                    value={String(values[f.name] ?? '')}
+                    onChange={(nv) => set(f.name, nv)}
+                    options={(f.options ?? []).map((o) => ({
+                      value: o.value,
+                      label: o.label,
+                      labelAr: o.labelAr,
+                      sublabel: o.sublabel,
+                    }))}
+                    fieldKey={f.name}
+                    hostTable={hostTable}
+                    extensible={f.extensible}
+                    required={f.required}
+                  />
                 ) : f.type === 'textarea' ? (
-                  <TextArea value={String(values[f.name] ?? '')} onChange={(e) => set(f.name, e.target.value)} />
+                  <TextArea
+                    required={f.required}
+                    value={String(values[f.name] ?? '')}
+                    placeholder={f.placeholder ? tr(f.placeholder) : undefined}
+                    onChange={(e) => set(f.name, e.target.value)}
+                  />
                 ) : (
                   <Input
-                    type={f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : f.type === 'date' ? 'date' : f.type === 'time' ? 'time' : 'text'}
-                    step={f.type === 'number' ? f.step ?? 'any' : undefined}
-                    min={f.type === 'number' ? f.min : undefined}
+                    type={f.type}
+                    required={f.required}
+                    min={f.min}
+                    max={f.max}
+                    step={f.step ?? (f.type === 'number' ? 'any' : undefined)}
                     value={String(values[f.name] ?? '')}
+                    placeholder={f.placeholder ? tr(f.placeholder) : undefined}
                     onChange={(e) => set(f.name, e.target.value)}
                   />
                 )}
               </Field>
-            </div>
-          );
-        })}
+            )}
+          </div>
+        ))}
       </div>
-      <div className="mt-2 flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2 pt-2">
         {onCancel && (
           <Button onClick={onCancel} disabled={busy}>
-            Cancel
+            {t('common.cancel', 'Cancel')}
+          </Button>
+        )}
+        {allowSaveAndNew && (
+          <Button variant="secondary" disabled={busy} onClick={() => void runSave(true)}>
+            {t('form.saveAndNew', 'Save & add another')}
           </Button>
         )}
         <Button type="submit" variant="primary" disabled={busy}>
-          {submitLabel}
+          {tr(submitLabel)}
         </Button>
       </div>
     </form>

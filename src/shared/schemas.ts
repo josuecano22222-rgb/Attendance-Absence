@@ -20,7 +20,7 @@ export const EmployeeInput = z.object({
   firstName: NameSchema,
   middleName: z.string().trim().max(120).optional().nullable(),
   lastName: NameSchema,
-  gender: z.enum(['female', 'male', 'other']).optional().nullable(),
+  gender: z.string().trim().min(1).max(64).optional().nullable(),
   dateOfBirth: IsoDateSchema.optional().nullable(),
   dateOfJoining: IsoDateSchema,
   status: z.enum(EMPLOYEE_STATUSES).default('active'),
@@ -28,7 +28,7 @@ export const EmployeeInput = z.object({
   departmentId: IdSchema.optional().nullable(),
   designationId: IdSchema.optional().nullable(),
   branchId: IdSchema.optional().nullable(),
-  employmentType: z.enum(['full_time', 'part_time', 'contract', 'intern']).default('full_time'),
+  employmentType: z.string().trim().min(1).max(64).default('full_time'),
   reportsToId: IdSchema.optional().nullable(),
   userId: IdSchema.optional().nullable(),
   leaveApproverUserId: IdSchema.optional().nullable(),
@@ -274,6 +274,51 @@ export const ExportRequest = z.object({
   rtl: z.boolean().optional(),
 });
 export type ExportRequest = z.infer<typeof ExportRequest>;
+
+/** Query for the unified table workspace (same filter grammar as the list engine). */
+export const TableQuery = z.object({
+  table: z.string().min(1).max(64),
+  search: z.string().max(200).optional(),
+  filters: ListQuery.shape.filters,
+  sortBy: z.string().max(64).optional(),
+  sortDir: z.enum(['asc', 'desc']).default('asc'),
+  page: z.number().int().min(1).default(1),
+  pageSize: z.union([z.literal(20), z.literal(100), z.literal(500)]).default(20),
+  groupBy: z.string().max(64).optional(),
+  columns: z.array(z.string().max(64)).max(60).optional(),
+  all: z.boolean().optional(),
+});
+export type TableQuery = z.infer<typeof TableQuery>;
+
+export const TableExportRequest = z.object({
+  query: TableQuery,
+  format: z.enum(['csv', 'xlsx', 'pdf']),
+  columns: z.array(z.string().min(1).max(64)).max(60).optional(),
+  title: z.string().max(120).optional(),
+  locale: z.enum(['en', 'ar']).default('en'),
+  landscape: z.boolean().default(true),
+  includeSummary: z.boolean().default(true),
+  paperSize: z.enum(['A4', 'Letter']).default('A4'),
+});
+export type TableExportRequest = z.infer<typeof TableExportRequest>;
+
+export const TableImportRequest = z.object({
+  table: z.string().min(1).max(64),
+  format: z.enum(['csv', 'xlsx']),
+  /** CSV text or base64-encoded XLSX bytes. */
+  data: z.string().max(20_000_000),
+  dryRun: z.boolean().default(true),
+});
+export type TableImportRequest = z.infer<typeof TableImportRequest>;
+
+export const TableAddOptionInput = z.object({
+  table: z.string().min(1).max(64),
+  field: z.string().min(1).max(64),
+  label: z.string().trim().min(1).max(120),
+  labelAr: z.string().trim().max(120).optional(),
+  value: z.string().trim().max(120).optional(),
+});
+export type TableAddOptionInput = z.infer<typeof TableAddOptionInput>;
 
 export const BackupRestoreInput = z.object({ path: z.string().min(1).max(1024) });
 export const SettingsInput = z.object({

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorText, type Me } from '../lib/api';
-import { Button, Card, Empty, Modal, Notice, PageHeader, Badge, Select } from '../components/ui';
+import { Button, Card, Empty, Notice, PageHeader, Select } from '../components/ui';
 import { FormView, type FieldDef } from '../components/FormView';
+import { DataEntrySurface, emitTableMutated, useFormDisplayPreference, useOnTableMutated, type FormSurfaceMode } from '../components/DataEntrySurface';
 import { ListView } from '../components/ListView';
 import { useI18n } from '../lib/i18n';
 
@@ -49,10 +50,10 @@ export function employeeFields(m: Masters, employees: { id: string; label: strin
     { name: 'firstName', label: 'First name', type: 'text', required: true },
     { name: 'middleName', label: 'Middle name', type: 'text' },
     { name: 'lastName', label: 'Last name', type: 'text', required: true },
-    { name: 'gender', label: 'Gender', type: 'select', options: [{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'other', label: 'Other' }] },
+    { name: 'gender', label: 'Gender', type: 'select', extensible: true, options: [{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'other', label: 'Other' }] },
     { name: 'dateOfBirth', label: 'Date of birth', type: 'date' },
     { name: 'dateOfJoining', label: 'Date of joining', type: 'date', required: true },
-    { name: 'employmentType', label: 'Employment type', type: 'select', options: [{ value: 'full_time', label: 'Full time' }, { value: 'part_time', label: 'Part time' }, { value: 'contract', label: 'Contract' }, { value: 'intern', label: 'Intern' }] },
+    { name: 'employmentType', label: 'Employment type', type: 'select', extensible: true, options: [{ value: 'full_time', label: 'Full time' }, { value: 'part_time', label: 'Part time' }, { value: 'contract', label: 'Contract' }, { value: 'intern', label: 'Intern' }] },
     { name: 'departmentId', label: 'Department', type: 'select', options: opt(m.departments) },
     { name: 'designationId', label: 'Designation', type: 'select', options: opt(m.designations) },
     { name: 'branchId', label: 'Branch', type: 'select', options: opt(m.branches) },
@@ -63,7 +64,7 @@ export function employeeFields(m: Masters, employees: { id: string; label: strin
     { name: 'phone', label: 'Phone', type: 'text' },
     { name: 'emergencyContactName', label: 'Emergency contact', type: 'text' },
     { name: 'emergencyContactPhone', label: 'Emergency phone', type: 'text' },
-    { name: 'address', label: 'Address', type: 'textarea' },
+    { name: 'address', label: 'Address', type: 'textarea', span: 2 },
   ];
 }
 
@@ -86,14 +87,16 @@ function initials(name: string): string {
 }
 
 export function Employees({ onOpen, me }: { onOpen: (id: string) => void; me: Me }) {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
+  const { resolveMode } = useFormDisplayPreference();
   const [creating, setCreating] = useState(false);
+  const [surfaceMode, setSurfaceMode] = useState<FormSurfaceMode>('page');
   const [refresh, setRefresh] = useState(0);
   const [m, setM] = useState<Masters | null>(null);
   const [emps, setEmps] = useState<{ id: string; label: string }[]>([]);
   const [approvers, setApprovers] = useState<{ id: string; label: string }[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
-  const canWrite = me.roles.some((r) => ['hr_user', 'hr_manager'].includes(r));
+  const canWrite = me.roles.some((r) => ['hr_user', 'hr_manager', 'system_admin'].includes(r));
   const [view, setView] = useState<'table' | 'cards'>('table');
   const [cards, setCards] = useState<EmployeeCard[]>([]);
   const [q, setQ] = useState('');
@@ -118,9 +121,47 @@ export function Employees({ onOpen, me }: { onOpen: (id: string) => void; me: Me
     void loadRefs().catch((e) => setMsg(errorText(e)));
   }, [loadRefs, refresh]);
 
+  useOnTableMutated(
+    useCallback(() => {
+      void loadRefs().catch(() => undefined);
+      setRefresh((x) => x + 1);
+    }, [loadRefs]),
+  );
+
+  const openNewEmployee = (explicit?: FormSurfaceMode) => {
+    setSurfaceMode(resolveMode(17, explicit));
+    setCreating(true);
+  };
+
+  const createSurface = (
+    <DataEntrySurface
+      open={creating}
+      onOpenChange={setCreating}
+      mode={surfaceMode}
+      onModeChange={setSurfaceMode}
+      title={tr('New employee')}
+    >
+      {m && (
+        <FormView
+          hostTable="employees"
+          submitLabel="Create employee"
+          allowSaveAndNew
+          initial={{ employmentType: 'full_time' }}
+          fields={employeeFields(m, emps, approvers)}
+          onCancel={() => setCreating(false)}
+          onSubmit={async (v) => {
+            await api.call('people.createEmployee', clean(v));
+            setCreating(false);
+            setRefresh((x) => x + 1);
+          }}
+        />
+      )}
+    </DataEntrySurface>
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t('nav.employees')} actions={canWrite && <Button variant="primary" onClick={() => setCreating(true)}>{t('common.new')}</Button>} />
+      <PageHeader title={t('nav.employees')} actions={canWrite && <Button variant="primary" onClick={() => openNewEmployee()}>{t('common.new')}</Button>} />
       {msg && <Notice kind="error">{msg}</Notice>}
       <Card
         actions={
@@ -143,6 +184,7 @@ export function Employees({ onOpen, me }: { onOpen: (id: string) => void; me: Me
           <ListView
             entity="employee"
             refreshKey={refresh}
+            hideCreate
             onRowClick={(row) => onOpen(String(row.id))}
             columns={['employee_number', 'full_name', 'department', 'designation', 'branch', 'status', 'date_of_joining']}
           />
@@ -187,27 +229,14 @@ export function Employees({ onOpen, me }: { onOpen: (id: string) => void; me: Me
           </div>
         )}
       </Card>
-      <Modal open={creating} onOpenChange={setCreating} title="New employee" wide>
-        {m && (
-          <FormView
-            submitLabel="Create employee"
-            initial={{ employmentType: 'full_time' }}
-            fields={employeeFields(m, emps, approvers)}
-            onCancel={() => setCreating(false)}
-            onSubmit={async (v) => {
-              await api.call('people.createEmployee', clean(v));
-              setCreating(false);
-              setRefresh((x) => x + 1);
-            }}
-          />
-        )}
-      </Modal>
+      {createSurface}
     </div>
   );
 }
 
 export function EmployeeDetail({ id, me, onBack }: { id: string; me: Me; onBack: () => void }) {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
+  const { resolveMode } = useFormDisplayPreference();
   const [view, setView] = useState<EmployeeView | null>(null);
   const [m, setM] = useState<Masters | null>(null);
   const [emps, setEmps] = useState<{ id: string; label: string }[]>([]);
@@ -215,12 +244,13 @@ export function EmployeeDetail({ id, me, onBack }: { id: string; me: Me; onBack:
   const [balances, setBalances] = useState<{ leaveTypeId: string; leaveType: string; balance: number }[]>([]);
   const [timeline, setTimeline] = useState<{ kind: string; at: string; user: string; action?: string; content?: string; changes?: Record<string, { from: unknown; to: unknown }> | null }[]>([]);
   const [editing, setEditing] = useState(false);
+  const [editSurfaceMode, setEditSurfaceMode] = useState<FormSurfaceMode>('page');
   const [comment, setComment] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive' | 'left' | 'suspended'>('active');
   const [relieving, setRelieving] = useState('');
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const canWrite = me.roles.some((r) => ['hr_user', 'hr_manager'].includes(r));
+  const canWrite = me.roles.some((r) => ['hr_user', 'hr_manager', 'system_admin'].includes(r));
 
   useEffect(() => {
     (async () => {
@@ -261,51 +291,46 @@ export function EmployeeDetail({ id, me, onBack }: { id: string; me: Me; onBack:
     }
   }
 
-  return (
+    return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title={`${view.employeeNumber} — ${view.fullName}`}
         actions={
           <>
             <Button variant="ghost" onClick={onBack}>← {t('nav.employees')}</Button>
-            {canWrite && <Button onClick={() => setEditing((x) => !x)}>{editing ? t('common.cancel') : 'Edit'}</Button>}
+            {canWrite && (
+              <Button
+                onClick={() => {
+                  if (!editing) setEditSurfaceMode(resolveMode(17));
+                  setEditing((x) => !x);
+                }}
+              >
+                {editing ? t('common.cancel') : tr('Edit')}
+              </Button>
+            )}
           </>
         }
       />
       {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Profile" className="lg:col-span-2">
-          {editing ? (
-            <FormView
-              submitLabel={t('common.save')}
-              initial={initial}
-              fields={employeeFields(m, emps, approvers)}
-              onCancel={() => setEditing(false)}
-              onSubmit={async (v) => {
-                await api.call('people.updateEmployee', id, clean(v));
-                setEditing(false);
-                setRefresh((x) => x + 1);
-              }}
-            />
-          ) : (
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
-              {[
-                ['Status', view.status],
-                ['Department', view.departmentName ?? '—'],
-                ['Designation', view.designationName ?? '—'],
-                ['Date of joining', view.dateOfJoining],
-                ['Relieving date', view.relievingDate ?? '—'],
-                ['Work email', view.workEmail ?? '—'],
-                ['Phone', view.phone ?? '—'],
-                ['Employment type', view.employmentType],
-              ].map(([k, v]) => (
-                <div key={k}>
-                  <dt className="text-xs text-muted">{k}</dt>
-                  <dd className="font-medium">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
+            {[
+              ['Status', view.status],
+              ['Department', view.departmentName ?? '—'],
+              ['Designation', view.designationName ?? '—'],
+              ['Date of joining', view.dateOfJoining],
+              ['Relieving date', view.relievingDate ?? '—'],
+              ['Work email', view.workEmail ?? '—'],
+              ['Phone', view.phone ?? '—'],
+              ['Employment type', view.employmentType],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-xs text-muted">{k}</dt>
+                <dd className="font-medium">{v}</dd>
+              </div>
+            ))}
+          </dl>
         </Card>
         <div className="flex flex-col gap-4">
           <Card title="Leave balances">
@@ -350,9 +375,30 @@ export function EmployeeDetail({ id, me, onBack }: { id: string; me: Me; onBack:
           </form>
         </Card>
         <Card title="Attendance records">
-          <ListView entity="attendance" initialFilters={[{ field: 'employee_number', op: '=', value: view.employeeNumber }]} columns={['attendance_date', 'status', 'working_hours', 'late_entry', 'early_exit']} />
+          <ListView entity="attendance" compact initialFilters={[{ field: 'employee_number', op: '=', value: view.employeeNumber }]} columns={['attendance_date', 'status', 'working_hours', 'late_entry', 'early_exit']} />
         </Card>
       </div>
+      <DataEntrySurface
+        open={editing}
+        onOpenChange={setEditing}
+        mode={editSurfaceMode}
+        onModeChange={setEditSurfaceMode}
+        title={`${tr('Edit')} — ${view.employeeNumber} ${view.fullName}`}
+      >
+        <FormView
+          hostTable="employees"
+          submitLabel={t('common.save')}
+          initial={initial}
+          fields={employeeFields(m, emps, approvers)}
+          onCancel={() => setEditing(false)}
+          onSubmit={async (v) => {
+            await api.call('people.updateEmployee', id, clean(v));
+            emitTableMutated('employees', id);
+            setEditing(false);
+            setRefresh((x) => x + 1);
+          }}
+        />
+      </DataEntrySurface>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { type ListQuery } from '../../shared/schemas';
 export interface ListEntity {
   from: string;
   /** field -> SQL expression (must be a literal from this registry). */
-  fields: Record<string, { expr: string; label: string; type: 'text' | 'number' | 'date' | 'bool' }>;
+  fields: Record<string, { expr: string; label: string; type: string }>;
   /** Fields that the free-text search box matches (LIKE). */
   searchable: string[];
   /** Default sort. */
@@ -153,21 +153,36 @@ export const LIST_REGISTRY: Record<string, ListEntity> = {
   },
 };
 
+export interface ListSummary {
+  /** Number of rows matching the filters across all pages. */
+  total: number;
+  /** Sum of every numeric column across all matching rows (not just the current page). */
+  numericTotals: Record<string, number>;
+}
+
 export interface ListResult {
   columns: { key: string; label: string; type: string }[];
   rows: Record<string, unknown>[];
   total: number;
   page: number;
   pageSize: number;
+  pageCount: number;
+  /** 1-based index of the first row on this page (0 when empty). */
+  rowFrom: number;
+  /** 1-based index of the last row on this page. */
+  rowTo: number;
   groups: { field: string; values: { value: string; count: number }[] } | null;
+  summary: ListSummary;
 }
 
-export function runList(sqlite: Database.Database, q: ListQuery, groupField?: string, opts: { all?: boolean } = {}): ListResult {
-  const entity = LIST_REGISTRY[q.entity];
-  if (!entity) throw new Error(`Unknown list entity: ${q.entity}`);
-  const fieldOf = (name: string) => {
-    const f = entity.fields[name];
-    if (!f) throw new Error(`Unknown field "${name}" for ${q.entity}`);
+/**
+ * Executes a query against a registry entry. Field names and SQL expressions come only from
+ * the registry; values are always bound, so user input is never interpolated into SQL.
+ */
+export function runListSpec(sqlite: Database.Database, entity: ListEntity, q: ListQuery, name: string, groupField?: string, opts: { all?: boolean; maxRows?: number } = {}): ListResult {
+  const fieldOf = (specField: string) => {
+    const f = entity.fields[specField];
+    if (!f) throw new Error(`Unknown field "${specField}" for ${name}`);
     return f;
   };
 
@@ -217,11 +232,7 @@ export function runList(sqlite: Database.Database, q: ListQuery, groupField?: st
     }
   }
 
-  if (groupField) {
-    const g = fieldOf(groupField);
-    // grouping is returned separately, honouring the same filters but not the group value itself
-    void g;
-  }
+  if (groupField) fieldOf(groupField); // validates the group field belongs to the registry
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const sortField = q.sortBy ? fieldOf(q.sortBy) : fieldOf(entity.defaultSort.field);
@@ -230,8 +241,8 @@ export function runList(sqlite: Database.Database, q: ListQuery, groupField?: st
 
   const total = (sqlite.prepare(`SELECT COUNT(*) AS n ${entity.from} ${whereSql}`).get(...params) as { n: number }).n;
   const offset = (q.page - 1) * q.pageSize;
-  const limitSql = opts.all ? '' : 'LIMIT ? OFFSET ?';
-  const limitParams = opts.all ? [] : [q.pageSize, offset];
+  const limitSql = opts.all ? (opts.maxRows ? 'LIMIT ?' : '') : 'LIMIT ? OFFSET ?';
+  const limitParams = opts.all ? (opts.maxRows ? [opts.maxRows] : []) : [q.pageSize, offset];
   const rows = sqlite
     .prepare(
       `SELECT ${entity.idExpr} AS "__id", ${selectCols} ${entity.from} ${whereSql}
@@ -239,6 +250,10 @@ export function runList(sqlite: Database.Database, q: ListQuery, groupField?: st
        ${limitSql}`,
     )
     .all(...params, ...limitParams) as Record<string, unknown>[];
+
+  // Sequential row numbering across pages (1-based).
+  const start = opts.all ? 0 : offset;
+  rows.forEach((r, i) => { r.__rowNo = start + i + 1; });
 
   let groups: ListResult['groups'] = null;
   if (groupField) {
@@ -249,14 +264,33 @@ export function runList(sqlite: Database.Database, q: ListQuery, groupField?: st
     groups = { field: groupField, values: grouped.map((r) => ({ value: String(r.v ?? ''), count: r.c })) };
   }
 
+  // Counts and numeric totals are computed over the entire filtered set, not just one page.
+  const numericCols = Object.entries(entity.fields).filter(([, d]) => d.type === 'number');
+  const numericTotals: Record<string, number> = {};
+  if (numericCols.length && total > 0) {
+    const sums = numericCols.map(([k, d]) => `COALESCE(SUM(${d.expr}), 0) AS "${k}"`).join(', ');
+    const agg = sqlite.prepare(`SELECT ${sums} ${entity.from} ${whereSql}`).get(...params) as Record<string, number>;
+    for (const [k] of numericCols) numericTotals[k] = Math.round((Number(agg[k]) || 0) * 100) / 100;
+  }
+
   return {
     columns: Object.entries(entity.fields).map(([key, d]) => ({ key, label: d.label, type: d.type })),
     rows,
     total,
     page: q.page,
     pageSize: q.pageSize,
+    pageCount: Math.max(1, Math.ceil(total / q.pageSize)),
+    rowFrom: rows.length ? start + 1 : 0,
+    rowTo: rows.length ? start + rows.length : 0,
     groups,
+    summary: { total, numericTotals },
   };
+}
+
+export function runList(sqlite: Database.Database, q: ListQuery, groupField?: string, opts: { all?: boolean } = {}): ListResult {
+  const entity = LIST_REGISTRY[q.entity];
+  if (!entity) throw new Error(`Unknown list entity: ${q.entity}`);
+  return runListSpec(sqlite, entity, q, q.entity, groupField, opts);
 }
 
 /** Full (unpaginated) rows for exports, same filters and sort as the list. */

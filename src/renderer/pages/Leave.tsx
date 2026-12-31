@@ -1,35 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, errorText, type Me } from '../lib/api';
 import { Button, Card, Empty, Notice, PageHeader } from '../components/ui';
 import { FormView } from '../components/FormView';
 import { ListView } from '../components/ListView';
+import { TableManager } from '../components/TableManager';
+import { useOnTableMutated } from '../components/DataEntrySurface';
 import { useI18n } from '../lib/i18n';
 
-type Tab = 'applications' | 'approvals' | 'apply' | 'setup';
+type Tab = 'applications' | 'approvals' | 'apply' | 'allocations' | 'ledger' | 'compensatory' | 'setup';
 
 interface EmpOption { id: string; employee_number: string; full_name: string }
 interface Inbox { id: string; employeeId: string; leaveTypeId: string; fromDate: string; toDate: string; totalLeaveDays: number; reason: string }
 
 export function Leave({ me, tab, onTab }: { me: Me; tab: Tab; onTab: (t: string) => void }) {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [setupTable, setSetupTable] = useState<string>('leave_types');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
   const [emps, setEmps] = useState<EmpOption[]>([]);
   const [inbox, setInbox] = useState<Inbox[]>([]);
   const [balances, setBalances] = useState<{ leaveTypeId: string; leaveType: string; balance: number }[]>([]);
   const [applyEmp, setApplyEmp] = useState<string>(me.employeeId ?? '');
   const [depts, setDepts] = useState<{ id: string; name: string }[]>([]);
-  const isHr = me.roles.some((r) => ['hr_user', 'hr_manager'].includes(r));
+  const isHr = me.roles.some((r) => ['hr_user', 'hr_manager', 'system_admin'].includes(r));
 
-  useEffect(() => {
+  const loadRefs = useCallback(() => {
     api.call<{ id: string; name: string }[]>('leave.listTypes').then(setTypes).catch((e) => setMsg({ kind: 'error', text: errorText(e) }));
-  }, [refresh]);
-
-  useEffect(() => {
     if (isHr) api.call<{ departments: { id: string; name: string }[] }>('org.listMasters').then((m) => setDepts(m.departments)).catch(() => undefined);
     if (isHr) api.call<{ rows: EmpOption[] }>('list.run', { entity: 'employee', pageSize: 500, filters: [] }).then((r) => setEmps(r.rows)).catch(() => undefined);
   }, [isHr]);
+
+  useEffect(() => {
+    loadRefs();
+  }, [loadRefs, refresh]);
+
+  useOnTableMutated(loadRefs);
 
   useEffect(() => {
     api.call<Inbox[]>('leave.approvalsInbox').then(setInbox).catch(() => setInbox([]));
@@ -55,6 +61,9 @@ export function Leave({ me, tab, onTab }: { me: Me; tab: Tab; onTab: (t: string)
     { key: 'applications', label: 'Applications', show: true },
     { key: 'approvals', label: `Approvals (${inbox.length})`, show: true },
     { key: 'apply', label: 'Apply', show: true },
+    { key: 'allocations', label: tr('Leave allocations'), show: true },
+    { key: 'ledger', label: tr('Leave ledger'), show: true },
+    { key: 'compensatory', label: tr('Compensatory requests'), show: true },
     { key: 'setup', label: 'Setup & allocation', show: isHr },
   ];
   const shown = tabs.filter((x) => x.show);
@@ -123,6 +132,7 @@ export function Leave({ me, tab, onTab }: { me: Me; tab: Tab; onTab: (t: string)
             )}
             <FormView
               key={applyEmp}
+              hostTable="leave_applications"
               submitLabel="Submit for approval"
               initial={{ employeeId: applyEmp, halfDay: false }}
               fields={[
@@ -156,7 +166,26 @@ export function Leave({ me, tab, onTab }: { me: Me; tab: Tab; onTab: (t: string)
         </div>
       )}
 
+      {current === 'allocations' && (
+        <Card title={tr('Leave allocations')}>
+          <TableManager table="leave_allocations" refreshKey={refresh} onMutated={() => setRefresh((x) => x + 1)} />
+        </Card>
+      )}
+
+      {current === 'ledger' && (
+        <Card title={tr('Leave ledger')}>
+          <TableManager table="leave_ledger_entries" refreshKey={refresh} />
+        </Card>
+      )}
+
+      {current === 'compensatory' && (
+        <Card title={tr('Compensatory requests')}>
+          <TableManager table="compensatory_requests" refreshKey={refresh} onMutated={() => setRefresh((x) => x + 1)} />
+        </Card>
+      )}
+
       {current === 'setup' && isHr && (
+        <div className="flex flex-col gap-4">
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="Leave type">
             <FormView
@@ -237,6 +266,36 @@ export function Leave({ me, tab, onTab }: { me: Me; tab: Tab; onTab: (t: string)
               onSubmit={(v) => act(() => api.call('leave.requestCompensatory', v), 'Compensatory request sent')}
             />
           </Card>
+        </div>
+        <Card
+          title={tr('Leave setup tables')}
+          actions={
+            <div className="flex flex-wrap gap-1">
+              {[
+                ['leave_types', 'Leave types'],
+                ['leave_periods', 'Leave periods'],
+                ['leave_policies', 'Leave policies'],
+                ['leave_policy_details', 'Leave policy details'],
+                ['leave_block_lists', 'Leave block lists'],
+                ['leave_block_dates', 'Leave block dates'],
+                ['leave_block_allowed_users', 'Block list exceptions'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setSetupTable(k!)}
+                  className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                    setupTable === k ? 'border-brand bg-brand-soft text-brand-strong font-medium' : 'border-border text-muted hover:bg-surface'
+                  }`}
+                >
+                  {tr(lbl!)}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <TableManager table={setupTable} refreshKey={refresh} onMutated={() => setRefresh((x) => x + 1)} />
+        </Card>
         </div>
       )}
     </div>

@@ -13,7 +13,7 @@ import { decide, type Entity } from '../src/domain/permissions';
 import { ListQuery, ReportQuery } from '../src/shared/schemas';
 import { runList } from '../src/infrastructure/repositories/listing';
 import { exportReport } from '../src/application/export/exporter';
-import { ExportRequest, BackupRestoreInput } from '../src/shared/schemas';
+import { ExportRequest, BackupRestoreInput, TableExportRequest, TableImportRequest } from '../src/shared/schemas';
 import { IMPORT_TEMPLATES, type ImportKind } from '../src/application/services/imports';
 import { appliedMigrationCount } from '../src/infrastructure/db/client';
 
@@ -179,6 +179,46 @@ export const CHANNELS: Record<string, Handler> = {
     const cols = IMPORT_TEMPLATES[kind];
     if (!cols) throw new DomainError('VALIDATION', `Unknown import kind: ${String(kind)}`);
     return { fileName: `${kind}-template.csv`, content: `${cols.join(',')}\n` };
+  },
+
+  // ---- unified table workspace (every table: CRUD, bulk, numbering, counts, search, export, import, i18n)
+  'tables.catalog': (c) => c.app.tables.catalog(c.actor),
+  'tables.columns': (c, a) => c.app.tables.columns(c.actor, String(A(a, 0))),
+  'tables.linkOptions': (c, a) => c.app.tables.linkOptions(c.actor, String(A(a, 0)), a[1] ? String(A(a, 1)) : undefined),
+  'tables.addOption': (c, a) => c.app.tables.addFieldOption(c.actor, A(a, 0)),
+  'tables.list': (c, a) => c.app.tables.list(c.actor, A(a, 0)),
+  'tables.get': (c, a) => c.app.tables.get(c.actor, String(A(a, 0)), String(A(a, 1))),
+  'tables.create': (c, a) => c.app.tables.create(c.actor, String(A(a, 0)), A(a, 1)),
+  'tables.update': (c, a) => c.app.tables.update(c.actor, String(A(a, 0)), String(A(a, 1)), A(a, 2)),
+  'tables.delete': (c, a) => c.app.tables.delete(c.actor, String(A(a, 0)), String(A(a, 1))),
+  'tables.bulkDelete': (c, a) => c.app.tables.bulkDelete(c.actor, String(A(a, 0)), A(a, 1) as string[]),
+  'tables.bulkUpdate': (c, a) => c.app.tables.bulkUpdate(c.actor, String(A(a, 0)), A(a, 1) as string[], A(a, 2)),
+  'tables.action': (c, a) => c.app.tables.rowAction(c.actor, String(A(a, 0)), A(a, 1) as string[], String(A(a, 2)), (A(a, 3) as string | null | undefined) ?? null),
+  'tables.numbering': (c, a) => c.app.tables.numbering(c.actor, String(A(a, 0))),
+  'tables.translations': (c) => c.app.tables.translations(),
+  'tables.savedFilters': (c, a) => c.app.tables.savedFilters(c.actor, String(A(a, 0))),
+  'tables.saveFilter': (c, a) => c.app.tables.saveFilter(c.actor, String(A(a, 0)), String(A(a, 1)), A(a, 2) as unknown[]),
+  'tables.deleteSavedFilter': (c, a) => c.app.tables.deleteSavedFilter(c.actor, String(A(a, 0))),
+  'tables.template': (c, a) => c.app.tables.template(String(A(a, 0))),
+  'tables.import': (c, a) => c.app.tables.import(c.actor, TableImportRequest.parse(A(a, 0))),
+  'tables.pickAndImport': async (c, a) => {
+    const table = String(A(a, 0));
+    const dry = A(a, 1) !== false;
+    const picked = await c.pickFile([{ name: 'Spreadsheet or CSV', extensions: ['csv', 'xlsx'] }]);
+    if (!picked) return { cancelled: true };
+    const isXlsx = picked.path.toLowerCase().endsWith('.xlsx');
+    const data = fs.readFileSync(picked.path, isXlsx ? 'base64' : 'utf8');
+    return { cancelled: false, ...(await c.app.tables.import(c.actor, { table, format: isXlsx ? 'xlsx' : 'csv', data, dryRun: dry })) };
+  },
+  'tables.export': async (c, a) => {
+    const req = TableExportRequest.parse(A(a, 0));
+    const out = await c.app.tables.export(c.actor, req, { fontDir: c.exportFontDir });
+    const ext = out.extension;
+    const target = await c.saveFile(out.fileName, [{ name: ext.toUpperCase(), extensions: [ext] }]);
+    if (!target) return { saved: false };
+    fs.writeFileSync(target, out.buffer);
+    c.app.ctx.audit.record({ userId: c.actor.userId, username: c.actor.username, action: 'export', entity: 'report', entityId: req.query.table, after: { format: req.format, rows: out.buffer.length } });
+    return { saved: true, path: path.basename(target) };
   },
 
   // ---- system, settings, notifications, audit

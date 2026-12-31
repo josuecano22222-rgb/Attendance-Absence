@@ -197,7 +197,7 @@ export const employees = sqliteTable(
     departmentId: text('department_id').references(() => departments.id),
     designationId: text('designation_id').references(() => designations.id),
     branchId: text('branch_id').references(() => branches.id),
-    employmentType: text('employment_type', { enum: ['full_time', 'part_time', 'contract', 'intern'] }).notNull().default('full_time'),
+    employmentType: text('employment_type').notNull().default('full_time'),
     reportsToId: text('reports_to_id'),
     userId: text('user_id').references(() => users.id),
     leaveApproverUserId: text('leave_approver_user_id').references(() => users.id),
